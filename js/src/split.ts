@@ -5,7 +5,7 @@
  */
 
 import { ENCODING_SPLIT_MOD, HEADER_LEN } from './consts';
-import { Encoding, FileType, SplitOptions, SplitResult, Version } from './types';
+import { FileType, SplitOptions, SplitResult, Version } from './types';
 import {
   base64ToBytes,
   encodeData,
@@ -17,36 +17,25 @@ import {
   versionToChars,
 } from './utils';
 
-function numQRNeeded(version: Version, length: number, encoding: Encoding) {
-  const splitMod = ENCODING_SPLIT_MOD[encoding];
+function numQRNeeded(version: Version, length: number, opts: Required<SplitOptions>) {
+  const capacity = versionToChars(version) - HEADER_LEN;
 
-  const baseCap = versionToChars(version) - HEADER_LEN;
-
-  // adjust capacity to be a multiple of splitMod
-  const adjustedCap = baseCap - (baseCap % splitMod);
-
-  const estimatedCount = Math.ceil(length / adjustedCap);
-
-  if (estimatedCount === 1) {
-    // if it fits in one QR, we're done
+  // A single QR has no split boundary, so its final Base32 group can be partial.
+  if (opts.minSplit === 1 && length > 0 && length <= capacity) {
     return { count: 1, perEach: length };
   }
 
-  // the total capacity of our estimated count
-  // all but the last QR need to use adjusted capacity to ensure proper split
-  const estimatedCap = (estimatedCount - 1) * adjustedCap + baseCap;
-
-  return {
-    count: estimatedCap >= length ? estimatedCount : estimatedCount + 1,
-    perEach: adjustedCap,
-  };
+  // Multipart payloads must split on complete byte groups.
+  const splitMod = ENCODING_SPLIT_MOD[opts.encoding];
+  const perEach = capacity - (capacity % splitMod);
+  return { count: Math.ceil(length / perEach), perEach };
 }
 
 function findBestVersion(length: number, opts: Required<SplitOptions>) {
   const options: { version: Version; count: number; perEach: number }[] = [];
 
   for (let version = opts.minVersion; version <= opts.maxVersion; version++) {
-    const { count, perEach } = numQRNeeded(version, length, opts.encoding);
+    const { count, perEach } = numQRNeeded(version, length, opts);
 
     if (opts.minSplit <= count && count <= opts.maxSplit) {
       options.push({ version, count, perEach });
