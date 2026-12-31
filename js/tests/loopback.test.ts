@@ -36,6 +36,33 @@ const LOOPBACK_CASES: [Encoding | undefined, number, Version, boolean, FileType]
   ['P', 'T'] // fileType
 );
 
+test('single Base32 QR can use the entire version 5 capacity', () => {
+  // 91 bytes encode to 146 characters, exactly 154 with the BBQr header.
+  const data = Uint8Array.from({ length: 91 }, (_, i) => i);
+  const { version, parts } = splitQRs(data, 'B', { encoding: '2', maxSplit: 1 });
+
+  expect(version).toBe(5);
+  expect(parts).toHaveLength(1);
+  expect(parts[0]).toHaveLength(QR_DATA_CAPACITY[5].L[2]);
+  expect(producesValidQRs(parts, version)).toBe(true);
+  expect(joinQRs(parts).raw).toEqual(data);
+});
+
+test('a fixed version can fit a Base32 tail without changing multipart alignment', () => {
+  const opts = { encoding: '2', minVersion: 5, maxVersion: 5 } as const;
+  const data = new Uint8Array(91);
+  expect(splitQRs(data, 'B', { ...opts, maxSplit: 1 }).parts).toHaveLength(1);
+
+  for (const [size, minSplit] of [[91, 2], [92, 1]]) {
+    const raw = new Uint8Array(size);
+    const { parts } = splitQRs(raw, 'B', { ...opts, minSplit });
+    expect(parts).toHaveLength(2);
+    expect(parts[0].length - HEADER_LEN).toBe(144);
+    expect(producesValidQRs(parts, 5)).toBe(true);
+    expect(joinQRs(parts).raw).toEqual(raw);
+  }
+});
+
 test('Loopback', () => {
   for (const [i, tc] of LOOPBACK_CASES.entries()) {
     const [encoding, size, maxVersion, lowEntropy, fileType] = tc;
